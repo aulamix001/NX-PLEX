@@ -1,0 +1,93 @@
+-- Load and run this action in REAPER to connect the NX-PLEX app.
+local appdata = os.getenv("LOCALAPPDATA")
+if not appdata then return end
+
+local folder = appdata .. "\\NX-PLEX\\REAPER"
+reaper.RecursiveCreateDirectory(folder, 0)
+local section = "NX-PLEX"
+local _, _, section_id, command_id = reaper.get_action_context()
+if reaper.HasExtState(section, "active") then return end
+reaper.SetExtState(section, "active", "1", false)
+reaper.SetToggleCommandState(section_id, command_id, 1)
+reaper.RefreshToolbar2(section_id, command_id)
+
+local heartbeat = folder .. "\\heartbeat"
+reaper.atexit(function()
+  os.remove(heartbeat)
+  reaper.DeleteExtState(section, "active", false)
+  reaper.SetToggleCommandState(section_id, command_id, 0)
+  reaper.RefreshToolbar2(section_id, command_id)
+end)
+
+local function write_file(path, text)
+  local file = io.open(path .. ".tmp", "w")
+  if not file then return end
+  local wrote = file:write(text)
+  local closed = file:close()
+  if wrote and closed then
+    os.remove(path)
+    os.rename(path .. ".tmp", path)
+  end
+end
+
+local function insert_fx()
+  local count = reaper.CountSelectedTracks(0)
+  if count == 0 then return "no_track" end
+  if count > 1 then return "multiple_tracks" end
+  local track = reaper.GetSelectedTrack(0, 0)
+
+  local index = 0
+  local found, name = reaper.EnumInstalledFX(index)
+  while found do
+    if name == "VST3: NX-PLEX" or name:match("^VST3: NX%-PLEX %(") then
+      if reaper.TrackFX_AddByName(track, name, false, -1) >= 0 then
+        return "inserted"
+      end
+      return "insert_failed"
+    end
+    index = index + 1
+    found, name = reaper.EnumInstalledFX(index)
+  end
+  return "not_found"
+end
+
+local last_poll = -1
+local last_heartbeat = 0
+local function poll()
+  local now = reaper.time_precise()
+  if now - last_poll >= 0.15 then
+    last_poll = now
+    if now - last_heartbeat >= 1 then
+      last_heartbeat = now
+      write_file(heartbeat, tostring(os.time()))
+    end
+
+    reaper.EnumerateFiles(folder, -1)
+    local requests = {}
+    local index = 0
+    while true do
+      local name = reaper.EnumerateFiles(folder, index)
+      if not name then break end
+      if name:match("^[0-9a-f]+%.request$") then
+        requests[#requests + 1] = name
+      end
+      index = index + 1
+    end
+
+    for _, name in ipairs(requests) do
+      local path = folder .. "\\" .. name
+      local file = io.open(path, "r")
+      if file then
+        local timestamp = tonumber(file:read("*l"))
+        file:close()
+        if os.remove(path) and timestamp and math.abs(os.time() - timestamp) <= 5 then
+          local ok, result = pcall(insert_fx)
+          write_file(path:gsub("%.request$", ".response"), ok and result or "insert_failed")
+        end
+      end
+    end
+  end
+  reaper.defer(poll)
+end
+
+poll()

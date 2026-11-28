@@ -34,6 +34,11 @@ internal sealed class LauncherWindow : Form
         Padding = new Padding(24)
     };
 
+    private readonly ReaperConnection reaper = new();
+    private readonly System.Windows.Forms.Timer reaperTimer = new() { Interval = 400 };
+    private Label? effectStatus;
+    private Button? insertButton;
+    private string? lastResult;
     private Rectangle dragBounds;
 
     public LauncherWindow()
@@ -79,6 +84,15 @@ internal sealed class LauncherWindow : Form
         layout.Controls.Add(content, 1, 0);
         Controls.Add(layout);
         Navigate(true);
+        reaperTimer.Tick += (_, _) => RefreshReaperState();
+        reaperTimer.Start();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            reaperTimer.Dispose();
+        base.Dispose(disposing);
     }
 
     private bool BundleAvailable => File.Exists(Path.Combine(bundle, "Contents", "x86_64-win", BundleName));
@@ -92,6 +106,17 @@ internal sealed class LauncherWindow : Form
             AddText("Extraia o ZIP inteiro e mantenha a pasta NX-PLEX.vst3 ao lado deste aplicativo.");
             return;
         }
+
+        AddText("Selecione uma pista no REAPER e clique no efeito abaixo.");
+        insertButton = AddAction("NX-PLEX — Adicionar FX", () =>
+        {
+            lastResult = null;
+            reaper.RequestInsert();
+            RefreshReaperState();
+        });
+        effectStatus = AddText("");
+        effectStatus.AccessibleName = "Estado do efeito no REAPER";
+        RefreshReaperState();
 
         var drag = MakeButton("Arrastar NX-PLEX.vst3");
         drag.Cursor = Cursors.Hand;
@@ -123,6 +148,12 @@ internal sealed class LauncherWindow : Form
         ResetContent("Instalação");
         AddText("Instale o pacote na pasta VST3 do seu usuário e atualize a lista de plug-ins na DAW.");
         AddText(vstFolder);
+        AddText("Para conectar o REAPER, carregue NX-PLEX-Bridge.lua em Actions → Show action list → New action → Load ReaScript. Selecione a ação e clique Run.");
+        AddAction("Mostrar script do REAPER", () =>
+        {
+            var script = Path.Combine(AppContext.BaseDirectory, "NX-PLEX-Bridge.lua");
+            Process.Start("explorer.exe", $"/select,\"{script}\"");
+        });
         var status = AddText(Directory.Exists(Path.Combine(vstFolder, BundleName))
             ? "Já existe uma cópia instalada nesta pasta."
             : "O NX-PLEX ainda não está instalado nesta pasta.");
@@ -160,8 +191,36 @@ internal sealed class LauncherWindow : Form
         return "Instalado. Atualize a lista de plug-ins na DAW.";
     }
 
+    private void RefreshReaperState()
+    {
+        lastResult = reaper.ReadResult() ?? lastResult;
+
+        if (insertButton is null || effectStatus is null)
+            return;
+
+        var connected = reaper.IsConnected;
+        insertButton.Enabled = connected && !reaper.IsPending;
+        effectStatus.ForeColor = connected && lastResult is "inserted"
+            ? Color.LightGreen : connected ? Accent : Muted;
+        effectStatus.Text = !connected ? "○ FX · REAPER desconectado"
+            : reaper.IsPending ? "● FX · Inserindo…"
+            : lastResult switch
+            {
+                "inserted" => "● FX · NX-PLEX inserido na pista",
+                "no_track" => "○ FX · Selecione uma pista no REAPER",
+                "multiple_tracks" => "○ FX · Selecione apenas uma pista",
+                "not_found" => "○ FX · Instale o NX-PLEX e atualize os VSTs no REAPER",
+                "timeout" => "○ FX · O REAPER não confirmou a inserção",
+                "access_denied" => "○ FX · Sem acesso à pasta da conexão",
+                "insert_failed" => "○ FX · O REAPER não conseguiu inserir o efeito",
+                _ => "● FX · REAPER conectado"
+            };
+    }
+
     private void ResetContent(string title)
     {
+        insertButton = null;
+        effectStatus = null;
         while (content.Controls.Count > 0)
             content.Controls[0].Dispose();
         var heading = AddText(title);

@@ -19,3 +19,9 @@ O workflow **Windows VST3** também gera o bundle x64 como artefato do GitHub Ac
 ## Aplicativo Windows x64
 
 Baixe o artefato **NX-PLEX-App-Windows-x64** do workflow, extraia o ZIP inteiro e execute `NX-PLEX.exe`. Mantenha a pasta `NX-PLEX.vst3` ao lado do aplicativo. A aba lateral **Plug-in** permite arrastar o pacote para destinos que aceitam arquivos VST3. A aba **Instalação** copia o pacote para a pasta VST3 do usuário. Atualize a lista de plug-ins na DAW e arraste o efeito do navegador de plug-ins da DAW para a faixa.
+
+### Inserir o efeito na pista selecionada no REAPER
+
+1. Instale o VST3 pela aba **Instalação**. Se o plug-in não aparecer no REAPER, confira o diretório na configuração de VST e execute a nova varredura.
+2. No REAPER, abra **Actions → Show action list → New action → Load ReaScript**, carregue `NX-PLEX-Bridge.lua` do ZIP e execute a ação. Mantenha a ação em execução enquanto usar o app.
+3. Selecione uma única pista de áudio no REAPER. No aplicativo, clique em **NX-PLEX — Adicionar FX**. O indicador FX confirma a inserção na cadeia da pista.

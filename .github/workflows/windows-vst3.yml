@@ -23,6 +23,7 @@ jobs:
           dotnet publish Launcher/NX-PLEX.Launcher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o build-app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath 'build-app/NX-PLEX.exe' -PathType Leaf)) { throw 'Aplicativo ausente.' }
+          Copy-Item -LiteralPath 'Reaper/NX-PLEX-Bridge.lua' -Destination 'build-app'
           Copy-Item -LiteralPath 'build-win/NXPLEX_artefacts/Release/VST3/NX-PLEX.vst3' -Destination 'build-app' -Recurse
           if (!(Test-Path -LiteralPath 'build-app/NX-PLEX.vst3/Contents/x86_64-win/NX-PLEX.vst3' -PathType Leaf)) { throw 'VST3 ausente.' }
       - uses: actions/upload-artifact@v4
@@ -30,5 +31,6 @@ jobs:
           name: NX-PLEX-App-Windows-x64
           path: |
             build-app/NX-PLEX.exe
+            build-app/NX-PLEX-Bridge.lua
             build-app/NX-PLEX.vst3/
           if-no-files-found: error
