@@ -46,7 +46,7 @@ internal sealed class ReaperConnection
         catch (UnauthorizedAccessException) { return []; }
     }
 
-    public void RequestInsert(string? plugin = null)
+    public void RequestInsert(string plugin)
     {
         if (IsPending || !IsConnected)
             return;

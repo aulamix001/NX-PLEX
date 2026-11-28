@@ -16,7 +16,6 @@ internal static class Program
 
 internal sealed class LauncherWindow : Form
 {
-    private const string BundleName = "NX-PLEX.vst3";
     private static readonly Color Background = Color.FromArgb(26, 25, 23);
     private static readonly Color Sidebar = Color.FromArgb(38, 36, 32);
     private static readonly Color Raised = Color.FromArgb(50, 46, 39);
@@ -26,11 +25,6 @@ internal sealed class LauncherWindow : Form
     private static readonly Color Success = Color.FromArgb(166, 220, 173);
     private static readonly Color Border = Color.FromArgb(111, 102, 88);
     private readonly Panel main = new() { Dock = DockStyle.Fill };
-
-    private readonly string bundle = Path.Combine(AppContext.BaseDirectory, BundleName);
-    private readonly string vstFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Programs", "Common", "VST3");
 
     private readonly FlowLayoutPanel content = new()
     {
@@ -44,7 +38,6 @@ internal sealed class LauncherWindow : Form
     private readonly ReaperConnection reaper = new();
     private readonly System.Windows.Forms.Timer reaperTimer = new() { Interval = 400 };
     private Label? effectStatus;
-    private Button? insertButton;
     private string? lastResult;
     private string? requestedPlugin;
     private Panel? catalogPage;
@@ -63,7 +56,6 @@ internal sealed class LauncherWindow : Form
         ColorDepth = ColorDepth.Depth32Bit
     };
     private int catalogTicks;
-    private Rectangle dragBounds;
 
     public LauncherWindow()
     {
@@ -94,8 +86,7 @@ internal sealed class LauncherWindow : Form
             ("Instrumentos", () => ShowCatalog(CatalogSection.Instruments)),
             ("MIDI FX", () => ShowCatalog(CatalogSection.Midi)),
             ("Favoritos", () => ShowCatalog(CatalogSection.Favorites)),
-            ("NX-PLEX VST3", ShowPlugin),
-            ("Instalação", ShowInstallation)
+            ("Conectar REAPER", ShowConnection)
         };
         var tabs = new List<Button>();
         void Navigate(Button active, Action openPage)
@@ -139,50 +130,7 @@ internal sealed class LauncherWindow : Form
             artwork.Dispose();
     }
 
-    private bool BundleAvailable => File.Exists(Path.Combine(bundle, "Contents", "x86_64-win", BundleName));
-
-    private void ShowPlugin()
-    {
-        ResetContent("NX-PLEX VST3");
-        AddText("Efeito de ganho para áudio mono e estéreo.");
-        if (!BundleAvailable)
-        {
-            AddText("Extraia o ZIP inteiro e mantenha a pasta NX-PLEX.vst3 ao lado deste aplicativo.");
-            return;
-        }
-
-        AddText("Selecione uma pista no REAPER e clique no efeito abaixo.");
-        insertButton = AddAction("NX-PLEX — Adicionar FX", () => InsertEffect());
-        effectStatus = AddText("");
-        effectStatus.AccessibleName = "Estado do efeito no REAPER";
-        RefreshReaperState();
-
-        var drag = MakeButton("Arrastar NX-PLEX.vst3");
-        drag.Cursor = Cursors.Hand;
-        drag.AccessibleDescription = "Arraste o pacote para uma pasta do Explorador ou para um destino que aceite arquivos VST3.";
-        drag.MouseDown += (_, e) =>
-        {
-            if (e.Button != MouseButtons.Left)
-                return;
-            var threshold = SystemInformation.DragSize;
-            dragBounds = new Rectangle(e.X - threshold.Width / 2,
-                e.Y - threshold.Height / 2, threshold.Width, threshold.Height);
-        };
-        drag.MouseMove += (_, e) =>
-        {
-            if (e.Button != MouseButtons.Left || dragBounds.IsEmpty || dragBounds.Contains(e.Location))
-                return;
-            dragBounds = Rectangle.Empty;
-            drag.DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { bundle }), DragDropEffects.Copy);
-        };
-        drag.MouseUp += (_, _) => dragBounds = Rectangle.Empty;
-        content.Controls.Add(drag);
-
-        AddText("Se a DAW aceitar um pacote VST3 externo, solte-o nela. Para usar o navegador de efeitos da DAW, instale pela aba Instalação e atualize a lista de plug-ins.");
-        AddAction("Mostrar pacote", () => Process.Start("explorer.exe", $"/select,\"{bundle}\""));
-    }
-
-    private void InsertEffect(string? plugin = null)
+    private void InsertEffect(string plugin)
     {
         if (reaper.IsPending || !reaper.IsConnected)
             return;
@@ -190,7 +138,7 @@ internal sealed class LauncherWindow : Form
         catch (IOException) { lastResult = "access_denied"; RefreshReaperState(); return; }
         catch (UnauthorizedAccessException) { lastResult = "access_denied"; RefreshReaperState(); return; }
         lastResult = null;
-        requestedPlugin = plugin is null ? "NX-PLEX" : CatalogPlugin.Parse(plugin).Title;
+        requestedPlugin = CatalogPlugin.Parse(plugin).Title;
         RefreshReaperState();
     }
 
@@ -511,52 +459,20 @@ internal sealed class LauncherWindow : Form
         }
     }
 
-    private void ShowInstallation()
+    private void ShowConnection()
     {
-        ResetContent("Instalação");
-        AddText("Instale o pacote na pasta VST3 do seu usuário e atualize a lista de plug-ins na DAW.");
-        AddText(vstFolder);
-        AddText("Para conectar o REAPER, carregue NX-PLEX-Bridge.lua em Actions → Show action list → New action → Load ReaScript. Selecione a ação e clique Run.");
-        AddAction("Mostrar script do REAPER", () =>
+        ResetContent("Conectar ao REAPER");
+        AddText("No REAPER, abra Actions → Show action list → New action → Load ReaScript. Escolha NX-PLEX-Bridge.lua e execute a ação.");
+        AddAction("Mostrar NX-PLEX-Bridge.lua", () =>
         {
             var script = Path.Combine(AppContext.BaseDirectory, "NX-PLEX-Bridge.lua");
+            if (!File.Exists(script))
+                throw new FileNotFoundException("Extraia o ZIP inteiro e mantenha o script ao lado do aplicativo.");
             Process.Start("explorer.exe", $"/select,\"{script}\"");
         });
-        var status = AddText(Directory.Exists(Path.Combine(vstFolder, BundleName))
-            ? "Já existe uma cópia instalada nesta pasta."
-            : "O NX-PLEX ainda não está instalado nesta pasta.");
-        var install = AddAction("Instalar para este usuário", () => status.Text = InstallBundle());
-        install.Enabled = BundleAvailable;
-        AddAction("Abrir pasta VST3", () =>
-        {
-            Directory.CreateDirectory(vstFolder);
-            Process.Start(new ProcessStartInfo(vstFolder) { UseShellExecute = true });
-        });
-    }
-
-    private string InstallBundle()
-    {
-        var destination = Path.Combine(vstFolder, BundleName);
-        if (Directory.Exists(destination))
-            return "Já existe uma cópia instalada nesta pasta.";
-        Directory.CreateDirectory(vstFolder);
-        var staging = Path.Combine(vstFolder, $".nxplex-{Guid.NewGuid():N}");
-        try
-        {
-            foreach (var source in Directory.EnumerateFiles(bundle, "*", SearchOption.AllDirectories))
-            {
-                var target = Path.Combine(staging, Path.GetRelativePath(bundle, source));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(source, target);
-            }
-            Directory.Move(staging, destination);
-        }
-        finally
-        {
-            if (Directory.Exists(staging))
-                Directory.Delete(staging, recursive: true);
-        }
-        return "Instalado. Atualize a lista de plug-ins na DAW.";
+        effectStatus = AddText("");
+        effectStatus.AccessibleName = "Estado da conexão com o REAPER";
+        RefreshReaperState();
     }
 
     private void RefreshReaperState()
@@ -569,9 +485,7 @@ internal sealed class LauncherWindow : Form
         var connected = reaper.IsConnected;
         if (targetTrack is not null)
             targetTrack.Text = connected ? reaper.ReadSelectedTrack() ?? "Selecione uma pista no REAPER para inserir o efeito."
-                : "REAPER desconectado · ative a ponte em Instalação";
-        if (insertButton is not null)
-            insertButton.Enabled = connected && !reaper.IsPending;
+                : "REAPER desconectado · abra Conectar REAPER";
         if (catalogList is not null)
         {
             catalogList.Enabled = connected;
@@ -612,7 +526,6 @@ internal sealed class LauncherWindow : Form
         formatFilter = null;
         categoryFilter = null;
         targetTrack = null;
-        insertButton = null;
         effectStatus = null;
         catalogList = null;
         catalogSearch = null;
