@@ -14,17 +14,20 @@ internal sealed record CatalogPlugin(string Name, string Title, PluginFormat For
 {
     private static readonly (string Label, string[] Terms)[] CategoryRules =
     [
-        ("Graves", ["bass", "kicker", "subharmonic", "low end"]),
-        ("Canal", ["channel strip", "channelstrip"]),
+        ("Bass", ["bass", "kicker", "subharmonic", "low end"]),
+        ("Channel Strip", ["channel strip", "channelstrip"]),
         ("Delay", ["delay", "echo"]),
-        ("Dinâmica", ["compress", "reacomp", "limiter", "gate", "expander", "transient"]),
-        ("Distorção", ["distort", "saturat", "overdrive", "fuzz", "waveshap"]),
+        ("Drums", ["drum", "snare", "hi hat", "percussion"]),
+        ("Dynamics", ["compress", "reacomp", "limiter", "gate", "expander", "transient"]),
+        ("Drive", ["distort", "saturat", "overdrive", "fuzz", "waveshap"]),
         ("EQ", ["equaliz", "reaeq", " eq", "eq ", "shelf"]),
-        ("Filtro", ["filter", "lowpass", "highpass", "bandpass"]),
-        ("Modulação", ["chorus", "flanger", "phaser", "tremolo", "vibrato"]),
+        ("Filter", ["filter", "lowpass", "highpass", "bandpass"]),
+        ("Modulation", ["chorus", "flanger", "phaser", "tremolo", "vibrato"]),
+        ("Multi FX", ["multi fx", "multi effect"]),
         ("Pitch", ["pitch", "reapitch", "tune", "octave"]),
         ("Reverb", ["reverb", "reaverb", "room"]),
-        ("Espacial", ["stereo", "surround", "spatial", "binaural"])
+        ("Sampler", ["sampler", "reasamplomatic"]),
+        ("Spatial", ["stereo", "surround", "spatial", "binaural"])
     ];
 
     public string Category => CategoryRules.FirstOrDefault(
