@@ -460,7 +460,8 @@ internal sealed partial class LauncherWindow : Form
             using var corners = Rounded(new Rectangle(Point.Empty, panel.Size), 18);
             panel.Region = new Region(corners);
         }
-        var color = TilePalette[ThemeIndex(plugin.Name)];
+        var color = plugin.Manufacturer.Equals("Waves", StringComparison.OrdinalIgnoreCase)
+            ? Color.FromArgb(59, 88, 39) : TilePalette[ThemeIndex(plugin.Name)];
         var baseTone = Preferences.Tone;
         var mix = Preferences.Uniformity / 100F;
         color = Color.FromArgb((int)(color.R + (baseTone.R - color.R) * mix),
@@ -707,7 +708,8 @@ internal sealed partial class LauncherWindow : Form
             this.artwork = artwork;
             this.tileColor = tileColor;
             var words = plugin.Title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            initials = string.Concat(words.Take(2).Select(word => word[0])).ToUpperInvariant();
+            initials = plugin.Manufacturer != "Sem fabricante"
+                ? MakeBadge(plugin.Manufacturer) : string.Concat(words.Take(2).Select(word => word[0])).ToUpperInvariant();
             if (initials.Length == 0)
                 initials = "FX";
             Font = new Font("Segoe UI", 22F, FontStyle.Bold);
