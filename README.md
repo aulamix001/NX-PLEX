@@ -31,3 +31,5 @@ Baixe o artefato **NX-PLEX-App-Windows-x64** do workflow, extraia o ZIP inteiro 
 Com a ponte do REAPER ativa, a aba lateral **REA** lista os plug-ins reconhecidos pelo host, incluindo JSFX, efeitos nativos e plug-ins externos. Busque pelo nome ou formato, selecione uma pista e clique em um item. O REAPER insere o efeito e abre sua janela.
 
 Para associar uma imagem real a um efeito, clique com o botão direito no item da biblioteca **REA**, escolha **Associar imagem…** e selecione uma captura PNG ou JPG. A miniatura fica salva no perfil do Windows.
+
+A biblioteca abre ao iniciar. As abas laterais mostram a coleção, efeitos, instrumentos, MIDI FX e favoritos. Use a busca e os filtros de formato e categoria para encontrar um item. As categorias são sugeridas pelo nome que o REAPER fornece. O menu de contexto permite guardar um favorito ou associar uma captura da interface do plug-in. Os itens sem captura mostram o formato. Para ver o nome da pista selecionada, execute a versão do script incluída no mesmo ZIP que o aplicativo.

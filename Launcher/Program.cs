@@ -17,10 +17,15 @@ internal static class Program
 internal sealed class LauncherWindow : Form
 {
     private const string BundleName = "NX-PLEX.vst3";
-    private static readonly Color Background = Color.FromArgb(20, 24, 32);
-    private static readonly Color Sidebar = Color.FromArgb(30, 36, 48);
-    private static readonly Color Accent = Color.FromArgb(160, 215, 255);
-    private static readonly Color Muted = Color.FromArgb(175, 187, 204);
+    private static readonly Color Background = Color.FromArgb(26, 25, 23);
+    private static readonly Color Sidebar = Color.FromArgb(38, 36, 32);
+    private static readonly Color Raised = Color.FromArgb(50, 46, 39);
+    private static readonly Color Selected = Color.FromArgb(77, 62, 43);
+    private static readonly Color Accent = Color.FromArgb(249, 197, 126);
+    private static readonly Color Muted = Color.FromArgb(192, 185, 173);
+    private static readonly Color Success = Color.FromArgb(166, 220, 173);
+    private static readonly Color Border = Color.FromArgb(111, 102, 88);
+    private readonly Panel main = new() { Dock = DockStyle.Fill };
 
     private readonly string bundle = Path.Combine(AppContext.BaseDirectory, BundleName);
     private readonly string vstFolder = Path.Combine(
@@ -42,12 +47,19 @@ internal sealed class LauncherWindow : Form
     private Button? insertButton;
     private string? lastResult;
     private string? requestedPlugin;
+    private Panel? catalogPage;
+    private Label? catalogCount;
     private TextBox? catalogSearch;
+    private ComboBox? formatFilter;
+    private ComboBox? categoryFilter;
+    private Label? targetTrack;
     private ListView? catalogList;
+    private CatalogSection catalogSection;
+    private readonly CatalogFavorites favorites = new();
     private string[] catalogNames = [];
     private readonly ImageList artwork = new()
     {
-        ImageSize = new Size(112, 64),
+        ImageSize = new Size(144, 80),
         ColorDepth = ColorDepth.Depth32Bit
     };
     private int catalogTicks;
@@ -56,8 +68,8 @@ internal sealed class LauncherWindow : Form
     public LauncherWindow()
     {
         Text = "NX-PLEX";
-        ClientSize = new Size(760, 440);
-        MinimumSize = new Size(700, 460);
+        ClientSize = new Size(1020, 660);
+        MinimumSize = new Size(760, 520);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Background;
         ForeColor = Color.WhiteSmoke;
@@ -70,31 +82,50 @@ internal sealed class LauncherWindow : Form
         var navigation = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, Padding = new Padding(10, 20, 10, 10),
+            WrapContents = false, AutoScroll = true, Padding = new Padding(10, 20, 10, 10),
             BackColor = Sidebar, Margin = Padding.Empty
         };
         var brand = new Label { Text = "NX-PLEX", AutoSize = true, ForeColor = Accent,
             Font = new Font(Font, FontStyle.Bold), Margin = new Padding(6, 0, 0, 24) };
-        var pluginTab = MakeButton("Plug-in");
-        var reaTab = MakeButton("REA");
-        var installTab = MakeButton("Instalação");
-        pluginTab.Width = reaTab.Width = installTab.Width = 140;
-
-        void Navigate(Button active, Action page)
+        var routes = new (string Text, Action Open)[]
         {
-            foreach (var tab in new[] { pluginTab, reaTab, installTab })
-                tab.BackColor = tab == active ? Color.FromArgb(53, 70, 89) : Sidebar;
-            page();
+            ("Biblioteca REA", () => ShowCatalog(CatalogSection.All)),
+            ("Efeitos", () => ShowCatalog(CatalogSection.Effects)),
+            ("Instrumentos", () => ShowCatalog(CatalogSection.Instruments)),
+            ("MIDI FX", () => ShowCatalog(CatalogSection.Midi)),
+            ("Favoritos", () => ShowCatalog(CatalogSection.Favorites)),
+            ("NX-PLEX VST3", ShowPlugin),
+            ("Instalação", ShowInstallation)
+        };
+        var tabs = new List<Button>();
+        void Navigate(Button active, Action openPage)
+        {
+            foreach (var entry in tabs)
+            {
+                entry.BackColor = entry == active ? Selected : Sidebar;
+                entry.ForeColor = entry == active ? Accent : ForeColor;
+            }
+            openPage();
         }
-
-        pluginTab.Click += (_, _) => Navigate(pluginTab, ShowPlugin);
-        reaTab.Click += (_, _) => Navigate(reaTab, ShowCatalog);
-        installTab.Click += (_, _) => Navigate(installTab, ShowInstallation);
-        navigation.Controls.AddRange([brand, pluginTab, reaTab, installTab]);
+        navigation.Controls.Add(brand);
+        foreach (var (caption, openPage) in routes)
+        {
+            var tab = MakeButton(caption);
+            tab.AutoSize = false;
+            tab.Size = new Size(140, 36);
+            tab.MinimumSize = Size.Empty;
+            tab.TextAlign = ContentAlignment.MiddleLeft;
+            tab.Margin = new Padding(0, 0, 0, 4);
+            tab.FlatAppearance.BorderSize = 0;
+            tab.Click += (_, _) => Navigate(tab, openPage);
+            tabs.Add(tab);
+            navigation.Controls.Add(tab);
+        }
         layout.Controls.Add(navigation, 0, 0);
-        layout.Controls.Add(content, 1, 0);
+        main.Controls.Add(content);
+        layout.Controls.Add(main, 1, 0);
         Controls.Add(layout);
-        Navigate(pluginTab, ShowPlugin);
+        Navigate(tabs[0], routes[0].Open);
         reaperTimer.Tick += (_, _) => RefreshReaperState();
         reaperTimer.Start();
     }
@@ -153,57 +184,164 @@ internal sealed class LauncherWindow : Form
 
     private void InsertEffect(string? plugin = null)
     {
+        if (reaper.IsPending || !reaper.IsConnected)
+            return;
+        try { reaper.RequestInsert(plugin); }
+        catch (IOException) { lastResult = "access_denied"; RefreshReaperState(); return; }
+        catch (UnauthorizedAccessException) { lastResult = "access_denied"; RefreshReaperState(); return; }
         lastResult = null;
-        reaper.RequestInsert(plugin);
-        requestedPlugin = plugin ?? "NX-PLEX";
+        requestedPlugin = plugin is null ? "NX-PLEX" : CatalogPlugin.Parse(plugin).Title;
         RefreshReaperState();
     }
 
-    private void ShowCatalog()
+    private void ShowCatalog(CatalogSection section)
     {
-        ResetContent("REA · Biblioteca do REAPER");
-        AddText("Selecione uma pista no REAPER e clique no plug-in para inserir e abrir o efeito.");
-        effectStatus = AddText("");
-        effectStatus.AccessibleName = "Estado do efeito no REAPER";
+        ResetContent();
+        content.Visible = false;
+        catalogSection = section;
+        var heading = section switch
+        {
+            CatalogSection.Effects => "Efeitos",
+            CatalogSection.Instruments => "Instrumentos",
+            CatalogSection.Midi => "MIDI FX",
+            CatalogSection.Favorites => "Favoritos",
+            _ => "Biblioteca REA"
+        };
 
-        var search = new TextBox { PlaceholderText = "Buscar por nome ou formato", Width = 450 };
+        var page = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24), BackColor = Background };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = Padding.Empty };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var title = new Label { Text = heading, AutoSize = true, Font = new Font(Font.FontFamily, 25F, FontStyle.Bold) };
+        var track = new Label { AutoSize = true, ForeColor = Muted, Margin = new Padding(3, 4, 0, 16) };
+        targetTrack = track;
+
+        var toolbar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, AutoSize = true, Margin = Padding.Empty
+        };
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 155));
+        var search = new TextBox
+        {
+            PlaceholderText = "Buscar plug-in por nome",
+            AccessibleName = "Buscar plug-ins",
+            Dock = DockStyle.Fill,
+            BackColor = Raised,
+            ForeColor = ForeColor,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 3, 12, 3)
+        };
+        ComboBox MakeFilter(string label, string[] choices)
+        {
+            var filter = new ComboBox
+            {
+                Dock = DockStyle.Fill,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                AccessibleName = label,
+                BackColor = Raised,
+                ForeColor = ForeColor,
+                Margin = new Padding(0, 0, 8, 0)
+            };
+            filter.Items.AddRange(choices);
+            filter.SelectedIndex = 0;
+            filter.SelectedIndexChanged += (_, _) => FilterCatalog();
+            return filter;
+        }
+        var formats = MakeFilter("Formato do plug-in", ["Todos os formatos", "JSFX", "VST / VST3", "CLAP", "Outros"]);
+        var categories = MakeFilter("Categoria do efeito", CatalogPlugin.Categories);
+        toolbar.Controls.Add(search, 0, 0);
+        toolbar.Controls.Add(formats, 1, 0);
+        toolbar.Controls.Add(categories, 2, 0);
+
+        var columns = new Label { AutoSize = true, ForeColor = Muted, Margin = new Padding(3, 10, 0, 8) };
+        catalogCount = columns;
         var list = new ListView
         {
-            View = View.Tile,
-            TileSize = new Size(425, 72),
+            View = View.LargeIcon,
+            Dock = DockStyle.Fill,
             LargeImageList = artwork,
             MultiSelect = false,
-            Size = new Size(450, 205),
+            ShowItemToolTips = true,
+            LabelWrap = true,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = Padding.Empty,
             BackColor = Sidebar,
-            ForeColor = Color.WhiteSmoke,
+            ForeColor = ForeColor,
             AccessibleName = "Plug-ins do REAPER"
         };
-        list.Columns.Add("Plug-in");
+        effectStatus = new Label
+        {
+            AutoEllipsis = true, Dock = DockStyle.Fill, Height = 28, Margin = new Padding(0, 10, 0, 0),
+            TextAlign = ContentAlignment.MiddleLeft, AccessibleName = "Estado do efeito no REAPER"
+        };
+
         var menu = new ContextMenuStrip();
-        var setImage = menu.Items.Add("Associar imagem…");
-        menu.Opening += (_, e) => e.Cancel = list.SelectedItems.Count != 1;
-        setImage.Click += (_, _) => AssignArtwork(list.SelectedItems[0]);
+        var setImage = menu.Items.Add("Associar captura…");
+        var favorite = menu.Items.Add("Adicionar aos favoritos");
+        menu.Opening += (_, e) =>
+        {
+            e.Cancel = list.SelectedItems.Count != 1;
+            if (!e.Cancel && list.SelectedItems[0].Tag is CatalogPlugin plugin)
+                favorite.Text = favorites.Contains(plugin.Name) ? "Remover dos favoritos" : "Adicionar aos favoritos";
+        };
+        setImage.Click += (_, _) =>
+        {
+            if (list.SelectedItems.Count == 1)
+                AssignArtwork(list.SelectedItems[0]);
+        };
+        favorite.Click += (_, _) =>
+        {
+            if (list.SelectedItems.Count != 1 || list.SelectedItems[0].Tag is not CatalogPlugin plugin)
+                return;
+            try
+            {
+                favorites.Toggle(plugin.Name);
+                FilterCatalog();
+            }
+            catch (IOException error) { MessageBox.Show(this, error.Message, Text); }
+            catch (UnauthorizedAccessException error) { MessageBox.Show(this, error.Message, Text); }
+        };
         list.ContextMenuStrip = menu;
         list.Disposed += (_, _) => menu.Dispose();
+
         catalogList = list;
         catalogSearch = search;
+        formatFilter = formats;
+        categoryFilter = categories;
         search.TextChanged += (_, _) => FilterCatalog();
         list.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left && list.GetItemAt(e.X, e.Y) is { } item)
-                InsertEffect(item.Text);
+            if (e.Button == MouseButtons.Left && list.GetItemAt(e.X, e.Y)?.Tag is CatalogPlugin plugin)
+                InsertEffect(plugin.Name);
         };
         list.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Enter && list.SelectedItems.Count == 1)
+            if (e.KeyCode == Keys.Enter && list.SelectedItems.Count == 1
+                && list.SelectedItems[0].Tag is CatalogPlugin plugin)
             {
                 e.SuppressKeyPress = true;
-                InsertEffect(list.SelectedItems[0].Text);
+                InsertEffect(plugin.Name);
             }
         };
-        content.Controls.Add(search);
-        content.Controls.Add(list);
-        AddText("Para associar uma captura de tela, clique com o botão direito no plug-in.");
+
+        grid.Controls.Add(title, 0, 0);
+        grid.Controls.Add(track, 0, 1);
+        grid.Controls.Add(toolbar, 0, 2);
+        grid.Controls.Add(columns, 0, 3);
+        grid.Controls.Add(list, 0, 4);
+        grid.Controls.Add(effectStatus, 0, 5);
+        page.Controls.Add(grid);
+        catalogPage = page;
+        main.Controls.Add(page);
+        page.BringToFront();
+
         catalogNames = reaper.ReadCatalog();
         FilterCatalog();
         RefreshReaperState();
@@ -215,18 +353,85 @@ internal sealed class LauncherWindow : Form
             return;
 
         var query = search.Text.Trim();
+        var selectedFormat = formatFilter?.SelectedIndex switch
+        {
+            1 => PluginFormat.Jsfx,
+            2 => PluginFormat.Vst,
+            3 => PluginFormat.Clap,
+            4 => PluginFormat.Other,
+            _ => (PluginFormat?)null
+        };
+        var selectedCategory = categoryFilter is { SelectedIndex: > 0, SelectedItem: string category }
+            ? category : null;
+        var entries = catalogNames.Select(CatalogPlugin.Parse)
+            .Where(plugin => catalogSection switch
+            {
+                CatalogSection.All => true,
+                CatalogSection.Favorites => favorites.Contains(plugin.Name),
+                _ => plugin.Section == catalogSection
+            })
+            .Where(plugin => !selectedFormat.HasValue || plugin.Format == selectedFormat.Value)
+            .Where(plugin => selectedCategory is null || plugin.Category == selectedCategory)
+            .Where(plugin => plugin.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+            .OrderBy(plugin => plugin.Title, StringComparer.CurrentCultureIgnoreCase);
         list.BeginUpdate();
         try
         {
             list.Items.Clear();
-            foreach (var name in catalogNames)
-                if (name.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-                    list.Items.Add(name, ArtworkIndex(name));
+            foreach (var plugin in entries)
+            {
+                var image = ArtworkIndex(plugin.Name);
+                var item = new ListViewItem(plugin.Title, image < 0 ? FormatArtwork(plugin.Format) : image)
+                {
+                    Tag = plugin,
+                    ToolTipText = plugin.Name + " · " + plugin.Category
+                        + (favorites.Contains(plugin.Name) ? " · Favorito" : "")
+                };
+                list.Items.Add(item);
+            }
+            if (catalogCount is not null)
+            {
+                catalogCount.Text = list.Items.Count switch
+                {
+                    0 when catalogNames.Length == 0 => "Abra a ponte no REAPER para carregar a biblioteca.",
+                    0 when catalogSection == CatalogSection.Favorites && query.Length == 0 =>
+                        "Use o menu de um plug-in para adicionar aos favoritos.",
+                    0 => "Nenhum resultado para os filtros atuais.",
+                    1 => "1 plug-in",
+                    _ => $"{list.Items.Count} plug-ins"
+                };
+            }
         }
         finally
         {
             list.EndUpdate();
         }
+    }
+
+    private int FormatArtwork(PluginFormat format)
+    {
+        var key = "format/" + format;
+        var index = artwork.Images.IndexOfKey(key);
+        if (index >= 0)
+            return index;
+
+        using var image = new Bitmap(artwork.ImageSize.Width, artwork.ImageSize.Height);
+        using var graphics = Graphics.FromImage(image);
+        var label = format switch
+        {
+            PluginFormat.Jsfx => "JSFX",
+            PluginFormat.Vst => "VST",
+            PluginFormat.Clap => "CLAP",
+            _ => "FX"
+        };
+        graphics.Clear(Raised);
+        using var line = new Pen(Border);
+        graphics.DrawRectangle(line, 0, 0, image.Width - 1, image.Height - 1);
+        using var font = new Font(Font.FontFamily, 15F, FontStyle.Bold);
+        TextRenderer.DrawText(graphics, label, font, new Rectangle(Point.Empty, image.Size),
+            Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        artwork.Images.Add(key, image);
+        return artwork.Images.Count - 1;
     }
 
     private static string ArtworkPath(string name)
@@ -258,6 +463,8 @@ internal sealed class LauncherWindow : Form
 
     private void AssignArtwork(ListViewItem item)
     {
+        if (item.Tag is not CatalogPlugin plugin)
+            return;
         using var dialog = new OpenFileDialog
         {
             Title = "Escolher imagem do plug-in",
@@ -282,16 +489,16 @@ internal sealed class LauncherWindow : Form
                     (thumbnail.Height - height) / 2, width, height);
             }
 
-            var path = ArtworkPath(item.Text);
+            var path = ArtworkPath(plugin.Name);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             thumbnail.Save(path, System.Drawing.Imaging.ImageFormat.Png);
             _ = artwork.Handle;
-            var index = artwork.Images.IndexOfKey(item.Text);
+            var index = artwork.Images.IndexOfKey(plugin.Name);
             if (index >= 0)
                 artwork.Images[index] = thumbnail;
             else
             {
-                artwork.Images.Add(item.Text, thumbnail);
+                artwork.Images.Add(plugin.Name, thumbnail);
                 index = artwork.Images.Count - 1;
             }
             item.ImageIndex = index;
@@ -360,11 +567,14 @@ internal sealed class LauncherWindow : Form
             return;
 
         var connected = reaper.IsConnected;
+        if (targetTrack is not null)
+            targetTrack.Text = connected ? reaper.ReadSelectedTrack() ?? "Selecione uma pista no REAPER para inserir o efeito."
+                : "REAPER desconectado · ative a ponte em Instalação";
         if (insertButton is not null)
             insertButton.Enabled = connected && !reaper.IsPending;
         if (catalogList is not null)
         {
-            catalogList.Enabled = connected && !reaper.IsPending;
+            catalogList.Enabled = connected;
             if (connected && ++catalogTicks >= 5)
             {
                 catalogTicks = 0;
@@ -377,7 +587,7 @@ internal sealed class LauncherWindow : Form
             }
         }
         effectStatus.ForeColor = connected && lastResult is "inserted"
-            ? Color.LightGreen : connected ? Accent : Muted;
+            ? Success : connected ? Accent : Muted;
         effectStatus.Text = !connected ? "○ FX · REAPER desconectado"
             : reaper.IsPending ? "● FX · Inserindo…"
             : lastResult switch
@@ -393,8 +603,15 @@ internal sealed class LauncherWindow : Form
             };
     }
 
-    private void ResetContent(string title)
+    private void ResetContent(string? title = null)
     {
+        catalogPage?.Dispose();
+        catalogPage = null;
+        content.Visible = true;
+        catalogCount = null;
+        formatFilter = null;
+        categoryFilter = null;
+        targetTrack = null;
         insertButton = null;
         effectStatus = null;
         catalogList = null;
@@ -402,6 +619,8 @@ internal sealed class LauncherWindow : Form
         catalogTicks = 0;
         while (content.Controls.Count > 0)
             content.Controls[0].Dispose();
+        if (title is null)
+            return;
         var heading = AddText(title);
         heading.Font = new Font(Font.FontFamily, 25F, FontStyle.Bold);
         heading.ForeColor = ForeColor;
@@ -435,7 +654,9 @@ internal sealed class LauncherWindow : Form
             FlatStyle = FlatStyle.Flat, BackColor = Sidebar, ForeColor = Color.WhiteSmoke,
             Padding = new Padding(10, 0, 10, 0), Margin = new Padding(0, 0, 0, 12)
         };
-        button.FlatAppearance.BorderColor = Color.FromArgb(81, 95, 114);
+        button.FlatAppearance.BorderColor = Border;
+        button.FlatAppearance.MouseOverBackColor = Raised;
+        button.FlatAppearance.MouseDownBackColor = Selected;
         return button;
     }
 }

@@ -14,6 +14,7 @@ reaper.RefreshToolbar2(section_id, command_id)
 local heartbeat = folder .. "\\heartbeat"
 reaper.atexit(function()
   os.remove(heartbeat)
+  os.remove(folder .. "\\track")
   reaper.DeleteExtState(section, "active", false)
   reaper.SetToggleCommandState(section_id, command_id, 0)
   reaper.RefreshToolbar2(section_id, command_id)
@@ -78,10 +79,27 @@ end
 local last_poll = -1
 local last_heartbeat = 0
 local last_catalog = -math.huge
+local previous_track
+local function refresh_track()
+  local count = reaper.CountSelectedTracks(0)
+  local state = ""
+  if count > 1 then
+    state = "Selecione uma única pista para inserir um efeito."
+  elseif count == 1 then
+    local track = reaper.GetSelectedTrack(0, 0)
+    local _, name = reaper.GetTrackName(track)
+    state = "Pista selecionada: " .. (name or "")
+  end
+  if state ~= previous_track then
+    write_file(folder .. "\\track", state)
+    previous_track = state
+  end
+end
 local function poll()
   local now = reaper.time_precise()
   if now - last_poll >= 0.15 then
     last_poll = now
+    refresh_track()
     if now - last_heartbeat >= 1 then
       last_heartbeat = now
       write_file(heartbeat, tostring(os.time()))

@@ -28,6 +28,17 @@ internal sealed class ReaperConnection
         }
     }
 
+    public string? ReadSelectedTrack()
+    {
+        try
+        {
+            var track = File.ReadAllText(Path.Combine(directory, "track"));
+            return track.Length == 0 ? null : track;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
     public string[] ReadCatalog()
     {
         try { return File.ReadAllLines(Path.Combine(directory, "catalog")); }
