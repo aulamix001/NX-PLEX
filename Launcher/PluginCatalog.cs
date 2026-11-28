@@ -7,7 +7,7 @@ internal enum CatalogSection
 
 internal enum PluginFormat
 {
-    Other, Jsfx, Vst, Clap
+    Other, Jsfx, Vst, Clap, Chain
 }
 
 internal sealed record CatalogPlugin(string Name, string Title, PluginFormat Format, CatalogSection Section)
@@ -27,13 +27,31 @@ internal sealed record CatalogPlugin(string Name, string Title, PluginFormat For
         ("Pitch", ["pitch", "reapitch", "tune", "octave"]),
         ("Reverb", ["reverb", "reaverb", "room"]),
         ("Sampler", ["sampler", "reasamplomatic"]),
-        ("Spatial", ["stereo", "surround", "spatial", "binaural"])
+        ("Spatial", ["surround", "spatial", "binaural"]),
+        ("Utility", ["utility", "gain", "volume", "meter", "routing", "phase"])
     ];
 
-    public string Category => CategoryRules.FirstOrDefault(
-        rule => rule.Terms.Any(term => Title.Contains(term, StringComparison.OrdinalIgnoreCase))).Label ?? "Outros";
+    private int ManufacturerStart
+    {
+        get
+        {
+            var start = Title.EndsWith(')') ? Title.LastIndexOf(" (", StringComparison.Ordinal) : -1;
+            if (start < 0)
+                return -1;
+            var suffix = Title[(start + 2)..^1];
+            return suffix.StartsWith("Mono", StringComparison.OrdinalIgnoreCase)
+                || suffix.Equals("Stereo", StringComparison.OrdinalIgnoreCase) ? -1 : start;
+        }
+    }
 
-    public static string[] Categories => ["Todas as categorias", .. CategoryRules.Select(rule => rule.Label), "Outros"];
+    public string Manufacturer => ManufacturerStart < 0 ? "Sem fabricante" : Title[(ManufacturerStart + 2)..^1];
+
+    public string ProductTitle => ManufacturerStart < 0 ? Title : Title[..ManufacturerStart];
+
+    public string Category => CategoryRules.FirstOrDefault(
+        rule => rule.Terms.Any(term => Title.Contains(term, StringComparison.OrdinalIgnoreCase))).Label ?? "Unsorted";
+
+    public static string[] Categories => ["Todas as categorias", .. CategoryRules.Select(rule => rule.Label), "Unsorted"];
 
     public static CatalogPlugin Parse(string name)
     {
@@ -45,6 +63,7 @@ internal sealed record CatalogPlugin(string Name, string Title, PluginFormat For
             "JS" => PluginFormat.Jsfx,
             "VST" or "VSTI" or "VST3" or "VST3I" => PluginFormat.Vst,
             "CLAP" or "CLAPI" => PluginFormat.Clap,
+            "FXCHAIN" => PluginFormat.Chain,
             _ => PluginFormat.Other
         };
         var section = prefix.ToUpperInvariant() switch
@@ -54,6 +73,8 @@ internal sealed record CatalogPlugin(string Name, string Title, PluginFormat For
                 => CatalogSection.Midi,
             _ => CatalogSection.Effects
         };
+        if (format == PluginFormat.Chain)
+            title = Path.GetFileNameWithoutExtension(title);
         return new CatalogPlugin(name, title, format, section);
     }
 }

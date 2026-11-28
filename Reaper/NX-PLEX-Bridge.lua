@@ -33,6 +33,38 @@ end
 
 local catalog = {}
 local previous_catalog
+local function add_chains(lines, names)
+  local root = reaper.GetResourcePath() .. "\\FXChains"
+  local function visit(directory, relative, depth)
+    reaper.EnumerateFiles(directory, -1)
+    for index = 0, math.huge do
+      local file = reaper.EnumerateFiles(directory, index)
+      if not file then break end
+      if file:lower():match("%.rfxchain$") and not file:find("[\r\n]") then
+        local name = "FXCHAIN: " .. relative .. file
+        if not names[name] then
+          names[name] = true
+          lines[#lines + 1] = name
+        end
+      end
+    end
+    if depth <= 0 then return end
+    reaper.EnumerateSubdirectories(directory, -1)
+    local children = {}
+    for index = 0, math.huge do
+      local child = reaper.EnumerateSubdirectories(directory, index)
+      if not child then break end
+      if child ~= "." and child ~= ".." and not child:find("[\r\n]") then
+        children[#children + 1] = child
+      end
+    end
+    for _, child in ipairs(children) do
+      visit(directory .. "\\" .. child, relative .. child .. "\\", depth - 1)
+    end
+  end
+  visit(root, "", 6)
+end
+
 local function refresh_catalog()
   local lines = {}
   local names = {}
@@ -44,6 +76,7 @@ local function refresh_catalog()
       lines[#lines + 1] = name
     end
   end
+  add_chains(lines, names)
   table.sort(lines)
   catalog = names
   local contents = table.concat(lines, "\n")
@@ -70,9 +103,10 @@ local function insert_fx(requested)
   end
   if not name or not catalog[name] then return "not_found" end
 
-  local fx = reaper.TrackFX_AddByName(track, name, false, -1)
+  local chain = name:match("^FXCHAIN: (.+)$")
+  local fx = reaper.TrackFX_AddByName(track, chain and ("FXCHAIN:" .. chain) or name, false, -1)
   if fx < 0 then return "insert_failed" end
-  reaper.TrackFX_Show(track, fx, 3)
+  reaper.TrackFX_Show(track, fx, chain and 1 or 3)
   return "inserted"
 end
 

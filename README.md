@@ -20,3 +20,7 @@ Copy-Item -LiteralPath Reaper/NX-PLEX-Bridge.lua -Destination build-app
 ```
 
 Execute `build-app\NX-PLEX.exe`. O pacote já inclui o runtime do .NET.
+
+Use o seletor no cartão quando o REAPER reconhecer variantes de canais, como **Stereo** ou **Mono → Stereo**. O menu abre a variante selecionada uma vez. O clique no corpo do cartão abre a variante padrão. A aba **FX Chains** usa as cadeias locais encontradas pelo script da ponte.
+
+Em **Ajustes**, é possível guardar as preferências de janela e aparência, consultar os atalhos e ver a saúde da biblioteca.

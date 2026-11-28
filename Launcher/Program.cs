@@ -15,11 +15,11 @@ internal static class Program
     }
 }
 
-internal sealed class LauncherWindow : Form
+internal sealed partial class LauncherWindow : Form
 {
-    private static readonly Color Canvas = Color.FromArgb(17, 17, 21);
-    private static readonly Color Chrome = Color.FromArgb(29, 29, 33);
-    private static readonly Color Field = Color.FromArgb(22, 22, 26);
+    private static readonly Color Canvas = Color.FromArgb(14, 14, 17);
+    private static readonly Color Chrome = Color.FromArgb(32, 32, 35);
+    private static readonly Color Field = Color.FromArgb(19, 19, 21);
     private static readonly Color Raised = Color.FromArgb(39, 39, 44);
     private static readonly Color Rule = Color.FromArgb(55, 55, 63);
     private static readonly Color Ink = Color.FromArgb(236, 235, 237);
@@ -43,6 +43,10 @@ internal sealed class LauncherWindow : Form
     private readonly Label summary = new();
     private readonly Label footer = new();
     private readonly FlowLayoutPanel categories = new();
+    private readonly FlowLayoutPanel manufacturers = new();
+    private readonly TextBox manufacturerSearch = new();
+    private string? manufacturer;
+    private bool sortManufacturersByCount;
     private readonly FlowLayoutPanel gallery = new();
     private readonly Dictionary<CatalogSection, Button> sectionButtons = new();
     private readonly Dictionary<string, Button> originButtons = new();
@@ -50,7 +54,7 @@ internal sealed class LauncherWindow : Form
     private readonly Button gridMode;
     private CatalogPlugin[] plugins = [];
     private CatalogSection section = CatalogSection.Effects;
-    private string origin = "Nativos";
+    private string origin = "Plugins";
     private string? category;
     private string? result;
     private string? requestedTitle;
@@ -62,7 +66,7 @@ internal sealed class LauncherWindow : Form
     {
         Text = "NX-PLEX";
         ClientSize = new Size(1380, 885);
-        MinimumSize = new Size(900, 565);
+        MinimumSize = new Size(1040, 565);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 10F);
@@ -77,19 +81,24 @@ internal sealed class LauncherWindow : Form
         shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
 
-        var top = Grid(7, 1);
-        top.BackColor = Chrome;
+        var top = new ChromeBand { Dock = DockStyle.Fill, ColumnCount = 9, RowCount = 1, Margin = Padding.Empty };
         top.Padding = new Padding(12, 10, 14, 10);
-        foreach (var width in new[] { 60, 320, 0, 120, 115, 120, 92 })
+        top.MouseDown += (_, e) => DragWindow(e);
+        top.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left && !Preferences.TitleBar)
+                WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        };
+        foreach (var width in new[] { 60, 324, 0, 102, 74, 56, 56, 56, 176 })
             top.ColumnStyles.Add(width == 0 ? new ColumnStyle(SizeType.Percent, 100)
                 : new ColumnStyle(SizeType.Absolute, width));
         var logo = new LogoSurface { Dock = DockStyle.Fill, Margin = Padding.Empty, AccessibleName = "NX-PLEX" };
         top.Controls.Add(logo, 0, 0);
 
-        var searchSurface = new Panel
+        var searchSurface = new SearchSurface
         {
-            Dock = DockStyle.Fill, BackColor = Field, BorderStyle = BorderStyle.FixedSingle,
-            Margin = new Padding(0, 6, 0, 6), Padding = new Padding(14, 8, 10, 4)
+            Dock = DockStyle.Fill, BackColor = Chrome,
+            Margin = new Padding(0, 6, 0, 6), Padding = new Padding(42, 8, 9, 4)
         };
         search.Dock = DockStyle.Fill;
         search.BorderStyle = BorderStyle.None;
@@ -106,21 +115,24 @@ internal sealed class LauncherWindow : Form
         connection.AutoEllipsis = true;
         connection.TextAlign = ContentAlignment.MiddleLeft;
         connection.Margin = new Padding(16, 0, 8, 0);
+        connection.Font = new Font(Font, FontStyle.Bold);
+        connection.BackColor = Color.Transparent;
         top.Controls.Add(connection, 2, 0);
         top.Controls.Add(Command("Biblioteca", () => OpenSection(CatalogSection.Effects)), 3, 0);
         top.Controls.Add(Command("Mapa", () => { grouped = true; OpenSection(CatalogSection.Effects); }), 4, 0);
-        top.Controls.Add(Command("Conectar", ShowConnection), 5, 0);
-        top.Controls.Add(Command("Ocultar", () => WindowState = FormWindowState.Minimized), 6, 0);
+        top.Controls.Add(IconCommand("window", "Conectar REAPER", ShowConnection), 5, 0);
+        top.Controls.Add(IconCommand("reset", "Limpar filtros", ResetFilters), 6, 0);
+        top.Controls.Add(IconCommand("settings", "Ajustes", () => ShowSettings()), 7, 0);
+        top.Controls.Add(Command("Ocultar   Ctrl+Alt+D", () => WindowState = FormWindowState.Minimized), 8, 0);
         shell.Controls.Add(top, 0, 0);
 
-        var filters = Grid(3, 1);
-        filters.BackColor = Chrome;
+        var filters = new ChromeBand { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
         filters.Padding = new Padding(20, 12, 20, 12);
         filters.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 361));
         filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         filters.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
 
-        var kinds = Bar();
+        var kinds = new SegmentBand { Width = 345, Height = 48, Margin = new Padding(0, 5, 0, 0) };
         foreach (var item in new[]
         {
             (CatalogSection.Effects, "Efeitos", 94), (CatalogSection.Instruments, "Instrumentos", 132),
@@ -128,6 +140,7 @@ internal sealed class LauncherWindow : Form
         })
         {
             var button = Command(item.Item2, () => OpenSection(item.Item1), item.Item3);
+            button.Margin = new Padding(1, 1, 1, 1);
             sectionButtons.Add(item.Item1, button);
             kinds.Controls.Add(button);
         }
@@ -136,10 +149,10 @@ internal sealed class LauncherWindow : Form
         var origins = Bar();
         var source = new Label { Text = "ORIGEM", AutoSize = true, ForeColor = Muted, Margin = new Padding(0, 16, 10, 0) };
         origins.Controls.Add(source);
-        foreach (var item in new[] { "Todos", "Plugins", "Nativos" })
+        foreach (var item in new[] { "Todos", "Plugins", "Nativos", "FX Chains" })
         {
             var choice = item;
-            var button = Command(item, () => { origin = choice; Redraw(); }, 73);
+            var button = Command(item, () => { origin = choice; category = null; manufacturer = null; Redraw(); }, item == "FX Chains" ? 88 : 73);
             originButtons.Add(item, button);
             origins.Controls.Add(button);
         }
@@ -158,22 +171,36 @@ internal sealed class LauncherWindow : Form
         var body = Grid(2, 1);
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 254));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var side = Grid(1, 3);
-        side.BackColor = Chrome;
+        var side = new ChromeBand { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = Padding.Empty, Sidebar = true };
         side.Padding = new Padding(16, 14, 8, 12);
-        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 75));
-        side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
+        side.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
+        side.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
+        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
         var shortcuts = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        shortcuts.Controls.Add(new Label { Text = "SEUS", ForeColor = Muted, AutoSize = true });
-        shortcuts.Controls.Add(Command("Favoritos", () => OpenSection(CatalogSection.Favorites), 194));
+        var favoriteShortcut = Command("Favoritos", () => OpenSection(CatalogSection.Favorites), 204);
+        favoriteShortcut.TextAlign = ContentAlignment.MiddleLeft;
+        shortcuts.Controls.Add(favoriteShortcut);
         side.Controls.Add(shortcuts, 0, 0);
         categories.Dock = DockStyle.Fill;
         categories.FlowDirection = FlowDirection.TopDown;
         categories.WrapContents = false;
         categories.AutoScroll = true;
         side.Controls.Add(categories, 0, 1);
-        side.Controls.Add(Command("Conectar REAPER", ShowConnection), 0, 2);
+        side.Controls.Add(BuildManufacturerSection(), 0, 2);
+        var libraryLinks = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        foreach (var item in new (string Caption, Action Action)[]
+        {
+            ("Saúde da biblioteca", ShowLibraryHealth), ("Conectar REAPER", ShowConnection)
+        })
+        {
+            var entry = Command(item.Caption, item.Action, 209);
+            entry.TextAlign = ContentAlignment.MiddleLeft;
+            entry.Height = 28;
+            entry.Margin = new Padding(0, 1, 0, 1);
+            libraryLinks.Controls.Add(entry);
+        }
+        side.Controls.Add(libraryLinks, 0, 3);
         body.Controls.Add(side, 0, 0);
 
         gallery.Dock = DockStyle.Fill;
@@ -190,6 +217,7 @@ internal sealed class LauncherWindow : Form
         shell.Controls.Add(summary, 0, 3);
         shell.Controls.Add(footer, 0, 4);
         Controls.Add(shell);
+        Resize += (_, _) => UpdateWindowContour();
 
         searchDelay.Tick += (_, _) => { searchDelay.Stop(); RedrawGallery(); };
         poll.Tick += (_, _) => RefreshHost();
@@ -213,7 +241,7 @@ internal sealed class LauncherWindow : Form
 
         ReadCatalog();
         RefreshHost();
-        Redraw();
+        ApplyPreferences();
     }
 
     protected override void Dispose(bool disposing)
@@ -281,6 +309,7 @@ internal sealed class LauncherWindow : Form
     {
         section = value;
         category = null;
+        manufacturer = null;
         if (section == CatalogSection.Favorites)
             origin = "Todos";
         Redraw();
@@ -289,7 +318,9 @@ internal sealed class LauncherWindow : Form
     private bool MatchesOrigin(CatalogPlugin plugin) => origin switch
     {
         "Nativos" => plugin.Format == PluginFormat.Jsfx || plugin.Name.EndsWith(" (Cockos)", StringComparison.OrdinalIgnoreCase),
-        "Plugins" => plugin.Format != PluginFormat.Jsfx && !plugin.Name.EndsWith(" (Cockos)", StringComparison.OrdinalIgnoreCase),
+        "Plugins" => plugin.Format is not (PluginFormat.Jsfx or PluginFormat.Chain)
+            && !plugin.Name.EndsWith(" (Cockos)", StringComparison.OrdinalIgnoreCase),
+        "FX Chains" => plugin.Format == PluginFormat.Chain,
         _ => true
     };
 
@@ -313,7 +344,7 @@ internal sealed class LauncherWindow : Form
         try
         {
             Clear(categories);
-            categories.Controls.Add(new Label { Text = "CATEGORIA", ForeColor = Muted, AutoSize = true });
+            categories.Controls.Add(RuledHeading("CATEGORIA"));
             var counts = InSection().GroupBy(plugin => plugin.Category)
                 .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
             AddCategory("Todas", null, counts.Values.Sum());
@@ -322,25 +353,22 @@ internal sealed class LauncherWindow : Form
                     AddCategory(name, name, count);
         }
         finally { categories.ResumeLayout(); }
+        RedrawManufacturers();
+        search.PlaceholderText = category is null ? "buscar" : $"buscar em {category}";
         RedrawGallery();
     }
 
     private void AddCategory(string label, string? filter, int count)
     {
-        var button = Command($"{label}   {count}", () => { category = filter; Redraw(); }, 207);
-        button.AccessibleName = $"{label}, {count} plug-ins";
-        button.BackColor = category == filter ? Raised : Chrome;
-        button.TextAlign = ContentAlignment.MiddleLeft;
-        button.Height = 34;
-        button.FlatAppearance.BorderSize = 0;
-        button.Margin = new Padding(0, 1, 0, 1);
-        categories.Controls.Add(button);
+        categories.Controls.Add(new SidebarItem(label, count, filter is null ? null : CategoryColor(filter),
+            category == filter, () => { category = filter; manufacturer = null; Redraw(); }));
     }
 
     private void RedrawGallery()
     {
         var query = search.Text.Trim();
         var items = InSection().Where(plugin => category is null || plugin.Category == category)
+            .Where(plugin => manufacturer is null || plugin.Manufacturer == manufacturer)
             .Where(plugin => plugin.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase))
             .OrderBy(plugin => plugin.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
         gallery.SuspendLayout();
@@ -355,7 +383,7 @@ internal sealed class LauncherWindow : Form
                     : "Nenhum plug-in encontrado para os filtros atuais.";
                 gallery.Controls.Add(new Label { Text = message, AutoSize = true, ForeColor = Muted, Margin = new Padding(12) });
             }
-            else if (grouped && category is null && query.Length == 0 && section != CatalogSection.Favorites)
+            else if (grouped && category is null && manufacturer is null && query.Length == 0 && section != CatalogSection.Favorites)
             {
                 var byCategory = items.GroupBy(plugin => plugin.Category).ToDictionary(group => group.Key, StringComparer.Ordinal);
                 foreach (var name in CatalogPlugin.Categories.Skip(1))
@@ -364,8 +392,8 @@ internal sealed class LauncherWindow : Form
             }
             else
             {
-                foreach (var plugin in items)
-                    gallery.Controls.Add(MakeTile(plugin, showTitle: true));
+                foreach (var entry in PluginEntry.Group(items))
+                    gallery.Controls.Add(MakeTile(entry, showTitle: true));
             }
             SizeShelves();
         }
@@ -378,7 +406,7 @@ internal sealed class LauncherWindow : Form
         var shelf = Grid(2, 1);
         shelf.Dock = DockStyle.None;
         shelf.Tag = name;
-        shelf.Height = 150;
+        shelf.Height = Math.Max(150, (int)(Preferences.CardWidth * 82F / 130F) + 52);
         shelf.Margin = new Padding(0, 0, 16, 16);
         shelf.BackColor = Field;
         shelf.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 142));
@@ -398,8 +426,8 @@ internal sealed class LauncherWindow : Form
             Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true,
             Padding = new Padding(8, 6, 0, 0), Margin = Padding.Empty
         };
-        foreach (var plugin in entries.Take(6))
-            row.Controls.Add(MakeTile(plugin, showTitle: false));
+        foreach (var entry in PluginEntry.Group(entries).Take(6))
+            row.Controls.Add(MakeTile(entry, showTitle: false));
         shelf.Controls.Add(row, 1, 0);
         gallery.Controls.Add(shelf);
     }
@@ -407,22 +435,45 @@ internal sealed class LauncherWindow : Form
     private void SizeShelves()
     {
         var available = Math.Max(290, gallery.ClientSize.Width - gallery.Padding.Horizontal - 20);
-        var columns = available >= 820 ? 2 : 1;
+        var columns = Preferences.DoubleWidth && available >= 820 ? 2 : 1;
         var width = (available - columns * 16) / columns;
         foreach (Control child in gallery.Controls)
             if (child is TableLayoutPanel { Tag: string } shelf && shelf.Width != width)
                 shelf.Width = width;
     }
 
-    private Control MakeTile(CatalogPlugin plugin, bool showTitle)
+    private Control MakeTile(PluginEntry entry, bool showTitle)
     {
-        var panel = new Panel { Size = new Size(130, showTitle ? 118 : 86), Margin = new Padding(0, 0, 16, 12) };
-        var card = new PluginCard(plugin, TryLoadArtwork(plugin.Name), TilePalette[ThemeIndex(plugin.Name)])
+        var plugin = entry.Plugin;
+        var hasModes = entry.Variants.Length > 1 || entry.Default.Mode != ChannelMode.Automatic;
+        var bodyWidth = Preferences.CardWidth;
+        var bodyHeight = (int)(bodyWidth * 82F / 130F);
+        var showCaption = showTitle || hasModes;
+        var panel = new Panel
         {
-            Size = new Size(130, 82),
-            AccessibleName = plugin.Title
+            Size = new Size(bodyWidth, bodyHeight + (showCaption ? 34 : 4)),
+            Margin = new Padding(0, 0, 16, 12),
+            BackColor = showCaption ? Raised : Canvas
         };
-        card.Click += (_, _) => InsertEffect(plugin);
+        if (showCaption)
+        {
+            using var corners = Rounded(new Rectangle(Point.Empty, panel.Size), 18);
+            panel.Region = new Region(corners);
+        }
+        var color = TilePalette[ThemeIndex(plugin.Name)];
+        var baseTone = Preferences.Tone;
+        var mix = Preferences.Uniformity / 100F;
+        color = Color.FromArgb((int)(color.R + (baseTone.R - color.R) * mix),
+            (int)(color.G + (baseTone.G - color.G) * mix),
+            (int)(color.B + (baseTone.B - color.B) * mix));
+        var card = new PluginCard(plugin, TryLoadArtwork(plugin.Name), color)
+        {
+            Size = new Size(bodyWidth - 8, bodyHeight),
+            Location = new Point(4, 3),
+            AccessibleName = entry.Title,
+            AccessibleDescription = $"Abrir {entry.Default.Caption}"
+        };
+        card.Click += (_, _) => InsertEffect(entry.Default.Plugin);
         var menu = new ContextMenuStrip();
         menu.Items.Add("Associar captura…", null, (_, _) => AssignArtwork(plugin));
         menu.Items.Add(favorites.Contains(plugin.Name) ? "Remover dos favoritos" : "Adicionar aos favoritos", null,
@@ -431,18 +482,58 @@ internal sealed class LauncherWindow : Form
         card.Disposed += (_, _) => menu.Dispose();
         tips.SetToolTip(card, plugin.Name);
         panel.Controls.Add(card);
-        if (showTitle)
+        if (showCaption)
         {
             var title = new Label
             {
-                Text = plugin.Title, Size = new Size(130, 28), Location = new Point(0, 84),
-                TextAlign = ContentAlignment.TopCenter, AutoEllipsis = true, ForeColor = Ink
+                Text = entry.Title, Size = new Size(bodyWidth - 28, 21), Location = new Point(9, bodyHeight + 8),
+                TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, ForeColor = Ink
             };
-            title.Click += (_, _) => InsertEffect(plugin);
+            title.Click += (_, _) => InsertEffect(entry.Default.Plugin);
             tips.SetToolTip(title, plugin.Name);
             panel.Controls.Add(title);
+            var star = Command(favorites.Contains(plugin.Name) ? "★" : "☆", () =>
+                RunLocal(() => { favorites.Toggle(plugin.Name); Redraw(); }), 23);
+            star.AccessibleName = "Alternar favorito";
+            star.SetBounds(bodyWidth - 27, bodyHeight + 7, 22, 22);
+            panel.Controls.Add(star);
+        }
+        if (hasModes)
+        {
+            var mode = Command(entry.Default.Abbreviation + " ⌄", () => { }, 49);
+            mode.AccessibleName = "Carregar " + entry.Title + " como";
+            mode.SetBounds(bodyWidth - 57, bodyHeight - 25, 49, 24);
+            mode.BackColor = Color.FromArgb(233, 234, 229);
+            mode.ForeColor = Field;
+            mode.FlatAppearance.MouseOverBackColor = Color.WhiteSmoke;
+            mode.Click += (_, _) => ShowVariantMenu(mode, entry);
+            panel.Controls.Add(mode);
+            mode.BringToFront();
         }
         return panel;
+    }
+
+    private void ShowVariantMenu(Control anchor, PluginEntry entry)
+    {
+        var menu = new ContextMenuStrip
+        {
+            BackColor = Chrome, ForeColor = Ink, ShowImageMargin = false,
+            ShowCheckMargin = false, Renderer = new LibraryMenuRenderer()
+        };
+        menu.Items.Add(new ToolStripLabel(entry.Title) { ForeColor = Ink });
+        menu.Items.Add(new ToolStripLabel("CARREGAR COMO") { ForeColor = Muted });
+        menu.Items.Add(new ToolStripSeparator());
+        foreach (var variant in entry.Variants.OrderBy(variant => variant.Mode == ChannelMode.Stereo ? -1 : (int)variant.Mode))
+        {
+            var label = $"{variant.Abbreviation,-6}  {variant.Caption}";
+            if (variant == entry.Default)
+                label += "   ✓";
+            menu.Items.Add(label, null, (_, _) => InsertEffect(variant.Plugin));
+        }
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripLabel("Clique numa linha para carregá-la uma vez") { ForeColor = Muted });
+        menu.Closed += (_, _) => menu.Dispose();
+        menu.Show(anchor, new Point(anchor.Width, 0));
     }
 
     private static int ThemeIndex(string name) => SHA256.HashData(Encoding.UTF8.GetBytes(name))[0] % TilePalette.Length;
@@ -506,6 +597,7 @@ internal sealed class LauncherWindow : Form
         try
         {
             reaper.RequestInsert(plugin.Name);
+            keepOpenForRequest = (ModifierKeys & Keys.Shift) == Keys.Shift;
             result = null;
             requestedTitle = plugin.Title;
         }
@@ -516,11 +608,14 @@ internal sealed class LauncherWindow : Form
 
     private void RefreshHost()
     {
-        result = reaper.ReadResult() ?? result;
+        var response = reaper.ReadResult();
+        result = response ?? result;
+        if (response == "inserted" && Preferences.HideAfterLoading && !keepOpenForRequest)
+            WindowState = FormWindowState.Minimized;
         connected = reaper.IsConnected;
         connection.ForeColor = connected ? Green : Muted;
         connection.Text = connected ? reaper.ReadSelectedTrack() ?? "● REAPER conectado" : "○ Nenhuma DAW conectada";
-        if (connected && ++ticks >= 5)
+        if (connected && (Preferences.DetectNewPlugins || plugins.Length == 0) && ++ticks >= 5)
         {
             ticks = 0;
             if (ReadCatalog())
