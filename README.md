@@ -25,3 +25,9 @@ Baixe o artefato **NX-PLEX-App-Windows-x64** do workflow, extraia o ZIP inteiro 
 1. Instale o VST3 pela aba **Instalação**. Se o plug-in não aparecer no REAPER, confira o diretório na configuração de VST e execute a nova varredura.
 2. No REAPER, abra **Actions → Show action list → New action → Load ReaScript**, carregue `NX-PLEX-Bridge.lua` do ZIP e execute a ação. Mantenha a ação em execução enquanto usar o app.
 3. Selecione uma única pista de áudio no REAPER. No aplicativo, clique em **NX-PLEX — Adicionar FX**. O indicador FX confirma a inserção na cadeia da pista.
+
+### Biblioteca REA
+
+Com a ponte do REAPER ativa, a aba lateral **REA** lista os plug-ins reconhecidos pelo host, incluindo JSFX, efeitos nativos e plug-ins externos. Busque pelo nome ou formato, selecione uma pista e clique em um item. O REAPER insere o efeito e abre sua janela.
+
+Para associar uma imagem real a um efeito, clique com o botão direito no item da biblioteca **REA**, escolha **Associar imagem…** e selecione uma captura PNG ou JPG. A miniatura fica salva no perfil do Windows.

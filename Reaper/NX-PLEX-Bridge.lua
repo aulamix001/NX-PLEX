@@ -30,29 +30,54 @@ local function write_file(path, text)
   end
 end
 
-local function insert_fx()
+local catalog = {}
+local previous_catalog
+local function refresh_catalog()
+  local lines = {}
+  local names = {}
+  for index = 0, math.huge do
+    local found, name = reaper.EnumInstalledFX(index)
+    if not found then break end
+    if not names[name] and not name:find("[\r\n]") then
+      names[name] = true
+      lines[#lines + 1] = name
+    end
+  end
+  table.sort(lines)
+  catalog = names
+  local contents = table.concat(lines, "\n")
+  if contents ~= previous_catalog or not reaper.file_exists(folder .. "\\catalog") then
+    write_file(folder .. "\\catalog", contents)
+    previous_catalog = contents
+  end
+end
+
+local function insert_fx(requested)
   local count = reaper.CountSelectedTracks(0)
   if count == 0 then return "no_track" end
   if count > 1 then return "multiple_tracks" end
   local track = reaper.GetSelectedTrack(0, 0)
 
-  local index = 0
-  local found, name = reaper.EnumInstalledFX(index)
-  while found do
-    if name == "VST3: NX-PLEX" or name:match("^VST3: NX%-PLEX %(") then
-      if reaper.TrackFX_AddByName(track, name, false, -1) >= 0 then
-        return "inserted"
+  local name = requested
+  if not name or name == "" then
+    for candidate in pairs(catalog) do
+      if candidate == "VST3: NX-PLEX" or candidate:match("^VST3: NX%-PLEX %(") then
+        name = candidate
+        break
       end
-      return "insert_failed"
     end
-    index = index + 1
-    found, name = reaper.EnumInstalledFX(index)
   end
-  return "not_found"
+  if not name or not catalog[name] then return "not_found" end
+
+  local fx = reaper.TrackFX_AddByName(track, name, false, -1)
+  if fx < 0 then return "insert_failed" end
+  reaper.TrackFX_Show(track, fx, 3)
+  return "inserted"
 end
 
 local last_poll = -1
 local last_heartbeat = 0
+local last_catalog = -math.huge
 local function poll()
   local now = reaper.time_precise()
   if now - last_poll >= 0.15 then
@@ -60,6 +85,11 @@ local function poll()
     if now - last_heartbeat >= 1 then
       last_heartbeat = now
       write_file(heartbeat, tostring(os.time()))
+    end
+
+    if now - last_catalog >= 10 then
+      last_catalog = now
+      refresh_catalog()
     end
 
     reaper.EnumerateFiles(folder, -1)
@@ -79,9 +109,10 @@ local function poll()
       local file = io.open(path, "r")
       if file then
         local timestamp = tonumber(file:read("*l"))
+        local requested = file:read("*l")
         file:close()
         if os.remove(path) and timestamp and math.abs(os.time() - timestamp) <= 5 then
-          local ok, result = pcall(insert_fx)
+          local ok, result = pcall(insert_fx, requested)
           write_file(path:gsub("%.request$", ".response"), ok and result or "insert_failed")
         end
       end

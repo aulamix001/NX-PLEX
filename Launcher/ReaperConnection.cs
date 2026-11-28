@@ -28,7 +28,14 @@ internal sealed class ReaperConnection
         }
     }
 
-    public void RequestInsert()
+    public string[] ReadCatalog()
+    {
+        try { return File.ReadAllLines(Path.Combine(directory, "catalog")); }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
+    }
+
+    public void RequestInsert(string? plugin = null)
     {
         if (IsPending || !IsConnected)
             return;
@@ -38,7 +45,7 @@ internal sealed class ReaperConnection
         try
         {
             File.WriteAllText(temporary, DateTimeOffset.UtcNow.ToUnixTimeSeconds()
-                .ToString(CultureInfo.InvariantCulture));
+                .ToString(CultureInfo.InvariantCulture) + "\n" + plugin);
             File.Move(temporary, path + ".request");
             request = path;
             deadline = DateTimeOffset.UtcNow.AddSeconds(7);

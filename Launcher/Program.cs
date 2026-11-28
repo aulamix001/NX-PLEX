@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace NxPlex;
 
@@ -39,6 +41,16 @@ internal sealed class LauncherWindow : Form
     private Label? effectStatus;
     private Button? insertButton;
     private string? lastResult;
+    private string? requestedPlugin;
+    private TextBox? catalogSearch;
+    private ListView? catalogList;
+    private string[] catalogNames = [];
+    private readonly ImageList artwork = new()
+    {
+        ImageSize = new Size(112, 64),
+        ColorDepth = ColorDepth.Depth32Bit
+    };
+    private int catalogTicks;
     private Rectangle dragBounds;
 
     public LauncherWindow()
@@ -64,26 +76,25 @@ internal sealed class LauncherWindow : Form
         var brand = new Label { Text = "NX-PLEX", AutoSize = true, ForeColor = Accent,
             Font = new Font(Font, FontStyle.Bold), Margin = new Padding(6, 0, 0, 24) };
         var pluginTab = MakeButton("Plug-in");
+        var reaTab = MakeButton("REA");
         var installTab = MakeButton("Instalação");
-        pluginTab.Width = installTab.Width = 140;
+        pluginTab.Width = reaTab.Width = installTab.Width = 140;
 
-        void Navigate(bool plugin)
+        void Navigate(Button active, Action page)
         {
-            pluginTab.BackColor = plugin ? Color.FromArgb(53, 70, 89) : Sidebar;
-            installTab.BackColor = plugin ? Sidebar : Color.FromArgb(53, 70, 89);
-            if (plugin)
-                ShowPlugin();
-            else
-                ShowInstallation();
+            foreach (var tab in new[] { pluginTab, reaTab, installTab })
+                tab.BackColor = tab == active ? Color.FromArgb(53, 70, 89) : Sidebar;
+            page();
         }
 
-        pluginTab.Click += (_, _) => Navigate(true);
-        installTab.Click += (_, _) => Navigate(false);
-        navigation.Controls.AddRange([brand, pluginTab, installTab]);
+        pluginTab.Click += (_, _) => Navigate(pluginTab, ShowPlugin);
+        reaTab.Click += (_, _) => Navigate(reaTab, ShowCatalog);
+        installTab.Click += (_, _) => Navigate(installTab, ShowInstallation);
+        navigation.Controls.AddRange([brand, pluginTab, reaTab, installTab]);
         layout.Controls.Add(navigation, 0, 0);
         layout.Controls.Add(content, 1, 0);
         Controls.Add(layout);
-        Navigate(true);
+        Navigate(pluginTab, ShowPlugin);
         reaperTimer.Tick += (_, _) => RefreshReaperState();
         reaperTimer.Start();
     }
@@ -93,6 +104,8 @@ internal sealed class LauncherWindow : Form
         if (disposing)
             reaperTimer.Dispose();
         base.Dispose(disposing);
+        if (disposing)
+            artwork.Dispose();
     }
 
     private bool BundleAvailable => File.Exists(Path.Combine(bundle, "Contents", "x86_64-win", BundleName));
@@ -108,12 +121,7 @@ internal sealed class LauncherWindow : Form
         }
 
         AddText("Selecione uma pista no REAPER e clique no efeito abaixo.");
-        insertButton = AddAction("NX-PLEX — Adicionar FX", () =>
-        {
-            lastResult = null;
-            reaper.RequestInsert();
-            RefreshReaperState();
-        });
+        insertButton = AddAction("NX-PLEX — Adicionar FX", () => InsertEffect());
         effectStatus = AddText("");
         effectStatus.AccessibleName = "Estado do efeito no REAPER";
         RefreshReaperState();
@@ -141,6 +149,159 @@ internal sealed class LauncherWindow : Form
 
         AddText("Se a DAW aceitar um pacote VST3 externo, solte-o nela. Para usar o navegador de efeitos da DAW, instale pela aba Instalação e atualize a lista de plug-ins.");
         AddAction("Mostrar pacote", () => Process.Start("explorer.exe", $"/select,\"{bundle}\""));
+    }
+
+    private void InsertEffect(string? plugin = null)
+    {
+        lastResult = null;
+        reaper.RequestInsert(plugin);
+        requestedPlugin = plugin ?? "NX-PLEX";
+        RefreshReaperState();
+    }
+
+    private void ShowCatalog()
+    {
+        ResetContent("REA · Biblioteca do REAPER");
+        AddText("Selecione uma pista no REAPER e clique no plug-in para inserir e abrir o efeito.");
+        effectStatus = AddText("");
+        effectStatus.AccessibleName = "Estado do efeito no REAPER";
+
+        var search = new TextBox { PlaceholderText = "Buscar por nome ou formato", Width = 450 };
+        var list = new ListView
+        {
+            View = View.Tile,
+            TileSize = new Size(425, 72),
+            LargeImageList = artwork,
+            MultiSelect = false,
+            Size = new Size(450, 205),
+            BackColor = Sidebar,
+            ForeColor = Color.WhiteSmoke,
+            AccessibleName = "Plug-ins do REAPER"
+        };
+        list.Columns.Add("Plug-in");
+        var menu = new ContextMenuStrip();
+        var setImage = menu.Items.Add("Associar imagem…");
+        menu.Opening += (_, e) => e.Cancel = list.SelectedItems.Count != 1;
+        setImage.Click += (_, _) => AssignArtwork(list.SelectedItems[0]);
+        list.ContextMenuStrip = menu;
+        list.Disposed += (_, _) => menu.Dispose();
+        catalogList = list;
+        catalogSearch = search;
+        search.TextChanged += (_, _) => FilterCatalog();
+        list.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left && list.GetItemAt(e.X, e.Y) is { } item)
+                InsertEffect(item.Text);
+        };
+        list.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter && list.SelectedItems.Count == 1)
+            {
+                e.SuppressKeyPress = true;
+                InsertEffect(list.SelectedItems[0].Text);
+            }
+        };
+        content.Controls.Add(search);
+        content.Controls.Add(list);
+        AddText("Para associar uma captura de tela, clique com o botão direito no plug-in.");
+        catalogNames = reaper.ReadCatalog();
+        FilterCatalog();
+        RefreshReaperState();
+    }
+
+    private void FilterCatalog()
+    {
+        if (catalogList is not { } list || catalogSearch is not { } search)
+            return;
+
+        var query = search.Text.Trim();
+        list.BeginUpdate();
+        try
+        {
+            list.Items.Clear();
+            foreach (var name in catalogNames)
+                if (name.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+                    list.Items.Add(name, ArtworkIndex(name));
+        }
+        finally
+        {
+            list.EndUpdate();
+        }
+    }
+
+    private static string ArtworkPath(string name)
+    {
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NX-PLEX", "Imagens", key + ".png");
+    }
+
+    private int ArtworkIndex(string name)
+    {
+        _ = artwork.Handle;
+        var index = artwork.Images.IndexOfKey(name);
+        if (index >= 0 || !File.Exists(ArtworkPath(name)))
+            return index;
+
+        try
+        {
+            using var picture = Image.FromFile(ArtworkPath(name));
+            artwork.Images.Add(name, picture);
+            return artwork.Images.Count - 1;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException
+            or System.Runtime.InteropServices.ExternalException)
+        {
+            return -1;
+        }
+    }
+
+    private void AssignArtwork(ListViewItem item)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Escolher imagem do plug-in",
+            Filter = "Imagens (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            using var thumbnail = new Bitmap(artwork.ImageSize.Width, artwork.ImageSize.Height);
+            using (var source = Image.FromFile(dialog.FileName))
+            using (var graphics = Graphics.FromImage(thumbnail))
+            {
+                graphics.Clear(Sidebar);
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                var scale = Math.Min((double)thumbnail.Width / source.Width,
+                    (double)thumbnail.Height / source.Height);
+                var width = (int)Math.Max(1, source.Width * scale);
+                var height = (int)Math.Max(1, source.Height * scale);
+                graphics.DrawImage(source, (thumbnail.Width - width) / 2,
+                    (thumbnail.Height - height) / 2, width, height);
+            }
+
+            var path = ArtworkPath(item.Text);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            thumbnail.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            _ = artwork.Handle;
+            var index = artwork.Images.IndexOfKey(item.Text);
+            if (index >= 0)
+                artwork.Images[index] = thumbnail;
+            else
+            {
+                artwork.Images.Add(item.Text, thumbnail);
+                index = artwork.Images.Count - 1;
+            }
+            item.ImageIndex = index;
+            item.ListView?.Invalidate();
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException
+            or System.Runtime.InteropServices.ExternalException)
+        {
+            MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void ShowInstallation()
@@ -195,21 +356,36 @@ internal sealed class LauncherWindow : Form
     {
         lastResult = reaper.ReadResult() ?? lastResult;
 
-        if (insertButton is null || effectStatus is null)
+        if (effectStatus is null)
             return;
 
         var connected = reaper.IsConnected;
-        insertButton.Enabled = connected && !reaper.IsPending;
+        if (insertButton is not null)
+            insertButton.Enabled = connected && !reaper.IsPending;
+        if (catalogList is not null)
+        {
+            catalogList.Enabled = connected && !reaper.IsPending;
+            if (connected && ++catalogTicks >= 5)
+            {
+                catalogTicks = 0;
+                var names = reaper.ReadCatalog();
+                if (!catalogNames.SequenceEqual(names))
+                {
+                    catalogNames = names;
+                    FilterCatalog();
+                }
+            }
+        }
         effectStatus.ForeColor = connected && lastResult is "inserted"
             ? Color.LightGreen : connected ? Accent : Muted;
         effectStatus.Text = !connected ? "○ FX · REAPER desconectado"
             : reaper.IsPending ? "● FX · Inserindo…"
             : lastResult switch
             {
-                "inserted" => "● FX · NX-PLEX inserido na pista",
+                "inserted" => $"● FX · Inserido na pista: {requestedPlugin}",
                 "no_track" => "○ FX · Selecione uma pista no REAPER",
                 "multiple_tracks" => "○ FX · Selecione apenas uma pista",
-                "not_found" => "○ FX · Instale o NX-PLEX e atualize os VSTs no REAPER",
+                "not_found" => "○ FX · Plug-in indisponível. Atualize a lista de efeitos no REAPER.",
                 "timeout" => "○ FX · O REAPER não confirmou a inserção",
                 "access_denied" => "○ FX · Sem acesso à pasta da conexão",
                 "insert_failed" => "○ FX · O REAPER não conseguiu inserir o efeito",
@@ -221,6 +397,9 @@ internal sealed class LauncherWindow : Form
     {
         insertButton = null;
         effectStatus = null;
+        catalogList = null;
+        catalogSearch = null;
+        catalogTicks = 0;
         while (content.Controls.Count > 0)
             content.Controls[0].Dispose();
         var heading = AddText(title);
